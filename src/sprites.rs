@@ -1,4 +1,6 @@
-use eframe::egui::{self, ColorImage, Context, TextureHandle, TextureOptions};
+use std::io::Cursor;
+
+use eframe::egui::{ColorImage, Context, TextureHandle, TextureOptions};
 
 use crate::model::CharacterId;
 
@@ -78,7 +80,7 @@ fn upload_nearest(ctx: &Context, name: &str, buf: &RgbaBuf) -> TextureHandle {
 }
 
 fn decode_png_rgba(bytes: &[u8]) -> RgbaBuf {
-    let mut decoder = png::Decoder::new(bytes);
+    let mut decoder = png::Decoder::new(Cursor::new(bytes));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::ALPHA);
     let mut reader = decoder.read_info().expect("valid embedded PNG");
     let mut raw = vec![0u8; reader.output_buffer_size().unwrap_or(50 * 50 * 4)];
@@ -171,7 +173,7 @@ fn build_izum_normal_rgba(azum: &RgbaBuf) -> RgbaBuf {
             if !is_bright_eye {
                 px[0] = (f32::from(px[0]) * 0.45) as u8;
                 px[1] = px[1].saturating_add(75).min(230);
-                px[2] = (f32::from(px[2]) * 0.85).saturating_add(25).min(210);
+                px[2] = ((f32::from(px[2]) * 0.85) as u8).saturating_add(25).min(210);
             }
         }
     }
