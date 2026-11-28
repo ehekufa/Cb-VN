@@ -82,6 +82,14 @@ jobs:
       - name: Build release APK
         run: |
           set -o pipefail
+          keytool -genkeypair -v \
+            -keystore /tmp/cb4-release.keystore \
+            -alias cb4key \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass cb4vnpass -keypass cb4vnpass \
+            -dname "CN=CubicBattle4, OU=Game, O=CB4, L=City, ST=State, C=RU"
+          export CARGO_APK_RELEASE_KEYSTORE=/tmp/cb4-release.keystore
+          export CARGO_APK_RELEASE_KEYSTORE_PASSWORD=cb4vnpass
           if ! cargo apk build --release --lib 2>&1 | tee /tmp/cargo_apk.log; then
             ERR=$(tail -n 35 /tmp/cargo_apk.log | sed -r 's/\x1B\[[0-9;]*[mK]//g' | tr '\n' ' ')
             echo "::error::cargo apk build failed: ${ERR}"

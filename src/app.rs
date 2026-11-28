@@ -291,7 +291,7 @@ impl eframe::App for Cb4VnApp {
 
         // Floating Toast banner
         if let Some((msg, _)) = &self.toast {
-            egui::Area::new(egui::Id::new("cb4_toast_area"))
+            egui::Area::new(egui::Id::from("cb4_toast_area"))
                 .anchor(Align2::CENTER_TOP, Vec2::new(0.0, 46.0))
                 .interactable(false)
                 .show(&ctx, |ui| {
