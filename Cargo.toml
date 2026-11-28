@@ -1,0 +1,55 @@
+[package]
+name = "cb4_vn"
+version = "0.1.0"
+edition = "2024"
+authors = ["CB4 Visual Novel Team"]
+description = "Cubic Battle 4 — чисто-Rust движок визуальной новеллы и визуальный редактор сцен в стиле Pocket Code для Android (eframe/egui)"
+license = "MIT"
+
+[lib]
+name = "cb4_vn"
+crate-type = ["cdylib", "lib"]
+
+[[bin]]
+name = "cb4_vn"
+path = "src/main.rs"
+
+[dependencies]
+eframe = { version = "0.37.0", default-features = false, features = [
+  "default_fonts",
+  "glow",
+  "android-native-activity",
+] }
+log = "0.4"
+winit = { version = "0.30.13", default-features = false }
+
+[target.'cfg(target_os = "android")'.dependencies]
+android_logger = "0.15"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+eframe = { version = "0.37.0", default-features = false, features = [
+  "default_fonts",
+  "glow",
+  "x11",
+  "wayland",
+] }
+
+[package.metadata.android]
+package = "com.cb4.vn"
+label = "Cubic Battle 4 VN"
+build_targets = ["aarch64-linux-android", "armv7-linux-androideabi"]
+
+[package.metadata.android.sdk]
+min_sdk_version = 24
+target_sdk_version = 35
+
+[[package.metadata.android.uses_feature]]
+name = "android.hardware.opengles.aep"
+required = false
+
+[profile.release]
+opt-level = 2
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
