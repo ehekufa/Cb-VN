@@ -650,8 +650,8 @@ impl Cb4VnApp {
 
         let total_avail_h = ui.available_height();
         let has_choices = !node.choices.is_empty();
-        let dialogue_reserve = if has_choices { 185.0 } else { 130.0 };
-        let stage_h = (total_avail_h - dialogue_reserve).clamp(130.0, 440.0);
+        let dialogue_reserve = if has_choices { 172.0 } else { 118.0 };
+        let stage_h = (total_avail_h - dialogue_reserve).clamp(150.0, 460.0);
         let stage_w = ui.available_width();
 
         let (stage_rect, stage_resp) =
@@ -704,6 +704,16 @@ impl Cb4VnApp {
                         ui.set_width(ui.available_width());
 
                         ui.horizontal(|ui| {
+                            if let Some(tex) = self.atlas.texture_for(node.speaker) {
+                                let (icon_r, _) =
+                                    ui.allocate_exact_size(Vec2::splat(26.0), Sense::hover());
+                                ui.painter().image(
+                                    tex.id(),
+                                    icon_r,
+                                    Rect::from_min_max(Pos2::ZERO, Pos2::ONE),
+                                    Color32::WHITE,
+                                );
+                            }
                             Frame::NONE
                                 .fill(speaker_col)
                                 .corner_radius(CornerRadius::same(7))
