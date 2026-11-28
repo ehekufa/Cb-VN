@@ -6,9 +6,6 @@ on:
   pull_request:
   workflow_dispatch:
 
-env:
-  CARGO_TERM_COLOR: always
-
 jobs:
   test-desktop:
     name: Desktop Check & Unit Tests
@@ -38,14 +35,14 @@ jobs:
       - name: Run unit tests & check desktop binary
         run: |
           set -o pipefail
-          if ! cargo test --lib 2>&1 | tee /tmp/cargo_test.log; then
-            TAIL_ERR=$(tail -n 40 /tmp/cargo_test.log | tr '\n' ' ')
-            echo "::error::cargo test failed: ${TAIL_ERR}"
+          if ! cargo test --lib --message-format=short 2>&1 | tee /tmp/cargo_test.log; then
+            ERR=$(grep -E "error" /tmp/cargo_test.log | head -n 30 | tr '\n' ' ')
+            echo "::error::cargo test failed: ${ERR}"
             exit 1
           fi
-          if ! cargo check --bins 2>&1 | tee /tmp/cargo_bin.log; then
-            TAIL_ERR=$(tail -n 40 /tmp/cargo_bin.log | tr '\n' ' ')
-            echo "::error::cargo check --bins failed: ${TAIL_ERR}"
+          if ! cargo check --bins --message-format=short 2>&1 | tee /tmp/cargo_bin.log; then
+            ERR=$(grep -E "error" /tmp/cargo_bin.log | head -n 30 | tr '\n' ' ')
+            echo "::error::cargo check --bins failed: ${ERR}"
             exit 1
           fi
 
@@ -65,17 +62,13 @@ jobs:
       - name: Configure Android SDK & NDK
         run: |
           set -e
-          echo "ANDROID_HOME=${ANDROID_HOME}"
-          echo "ANDROID_NDK_LATEST_HOME=${ANDROID_NDK_LATEST_HOME}"
           NDK_PATH="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_ROOT}}"
+          SDKMANAGER=$(command -v sdkmanager || find "${ANDROID_HOME}" -name sdkmanager | head -n 1)
+          yes | "${SDKMANAGER}" --licenses >/dev/null 2>&1 || true
           if [ -z "${NDK_PATH}" ] || [ ! -d "${NDK_PATH}" ]; then
-            SDKMANAGER=$(command -v sdkmanager || find "${ANDROID_HOME}" -name sdkmanager | head -n 1)
-            yes | "${SDKMANAGER}" --licenses >/dev/null 2>&1 || true
             "${SDKMANAGER}" --install "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
             NDK_PATH="${ANDROID_HOME}/ndk/27.2.12479018"
           else
-            SDKMANAGER=$(command -v sdkmanager || find "${ANDROID_HOME}" -name sdkmanager | head -n 1)
-            yes | "${SDKMANAGER}" --licenses >/dev/null 2>&1 || true
             "${SDKMANAGER}" --install "platforms;android-35" "build-tools;35.0.0"
           fi
           echo "ANDROID_NDK_ROOT=${NDK_PATH}" >> "$GITHUB_ENV"
@@ -90,8 +83,8 @@ jobs:
         run: |
           set -o pipefail
           if ! cargo apk build --release --lib 2>&1 | tee /tmp/cargo_apk.log; then
-            TAIL_ERR=$(tail -n 40 /tmp/cargo_apk.log | tr '\n' ' ')
-            echo "::error::cargo apk build failed: ${TAIL_ERR}"
+            ERR=$(grep -E "error" /tmp/cargo_apk.log | head -n 30 | tr '\n' ' ')
+            echo "::error::cargo apk build failed: ${ERR}"
             exit 1
           fi
 
