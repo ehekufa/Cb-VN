@@ -3,6 +3,7 @@ pub mod editor;
 pub mod model;
 pub mod render;
 pub mod save;
+pub mod sprites;
 pub mod story_cb4;
 pub mod theme;
 

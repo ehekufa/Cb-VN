@@ -21,6 +21,7 @@ eframe = { version = "0.37.0", default-features = false, features = [
   "android-native-activity",
 ] }
 log = "0.4"
+png = "0.18"
 winit = { version = "0.30.13", default-features = false }
 
 [target.'cfg(target_os = "android")'.dependencies]

@@ -7,9 +7,10 @@ use crate::model::{
     SpriteSlot, StoryNode, StoryProject, WeatherFx,
 };
 use crate::render::draw_stage;
+use crate::sprites::SpriteAtlas;
 use crate::theme::{
     self, BG_CARD, BG_SURFACE, CAT_CONTROL, CAT_DANGER, CAT_DIALOG, CAT_EVENT, CAT_LOOK,
-    CAT_SPRITE, TEXT_MUTED, TEXT_PRIMARY,
+    CAT_SPRITE, IconKind, TEXT_MUTED, TEXT_PRIMARY,
 };
 
 pub struct EditorState {
@@ -39,6 +40,7 @@ impl EditorState {
         &mut self,
         ui: &mut Ui,
         story: &mut StoryProject,
+        atlas: &SpriteAtlas,
         time: f64,
         has_custom_file: bool,
     ) -> EditorAction {
@@ -65,35 +67,59 @@ impl EditorState {
             self.selected_idx = story.nodes.len().saturating_sub(1);
         }
 
-        // Top Pocket Code Editor Toolbar
+        // Top Pocket Code Editor Toolbar (full width)
         Frame::NONE
             .fill(BG_SURFACE)
+            .corner_radius(CornerRadius::same(10))
             .inner_margin(Margin::symmetric(10, 8))
             .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
             .show(ui, |ui| {
+                ui.set_width(ui.available_width());
                 ui.horizontal_wrapped(|ui| {
-                    if theme::pill_button(ui, "◀ Меню", Color32::from_rgb(71, 85, 105), 40.0)
-                        .clicked()
+                    if theme::pill_button(
+                        ui,
+                        Some(IconKind::Back),
+                        "Меню",
+                        Color32::from_rgb(63, 79, 112),
+                        38.0,
+                    )
+                    .clicked()
                     {
                         action = EditorAction::BackToMenu;
                     }
                     let play_id = story.nodes[self.selected_idx].id.clone();
-                    if theme::pill_button(ui, "▶ Тест сцены", CAT_CONTROL, 40.0).clicked() {
+                    if theme::pill_button(
+                        ui,
+                        Some(IconKind::Play),
+                        "Тест сцены",
+                        CAT_CONTROL,
+                        38.0,
+                    )
+                    .clicked()
+                    {
                         action = EditorAction::PlayFromNode(play_id);
                     }
-                    if theme::pill_button(ui, "💾 Сохранить (.cb4proj)", CAT_DIALOG, 40.0).clicked()
+                    if theme::pill_button(
+                        ui,
+                        Some(IconKind::Save),
+                        "Сохранить (.cb4proj)",
+                        CAT_DIALOG,
+                        38.0,
+                    )
+                    .clicked()
                     {
                         action = EditorAction::SaveCustomProject;
                     }
                     if theme::pill_button(
                         ui,
+                        Some(IconKind::Trash),
                         if has_custom_file {
-                            "↺ Сбросить к CB4"
+                            "Сбросить к CB4"
                         } else {
-                            "↺ Оригинал CB4"
+                            "Оригинал CB4"
                         },
                         CAT_DANGER,
-                        40.0,
+                        38.0,
                     )
                     .clicked()
                     {
@@ -113,12 +139,12 @@ impl EditorState {
 
         ui.add_space(6.0);
 
-        let is_wide = ui.available_width() >= 760.0;
+        let is_wide = ui.available_width() >= 700.0;
 
         if is_wide {
             ui.columns(2, |cols| {
                 self.show_node_list(&mut cols[0], story);
-                self.show_block_stack(&mut cols[1], story, time);
+                self.show_block_stack(&mut cols[1], story, atlas, time);
             });
         } else {
             ScrollArea::vertical()
@@ -126,7 +152,7 @@ impl EditorState {
                 .show(ui, |ui| {
                     self.show_node_list_compact(ui, story);
                     ui.add_space(8.0);
-                    self.show_block_stack_inner(ui, story, time);
+                    self.show_block_stack_inner(ui, story, atlas, time);
                 });
         }
 
@@ -149,7 +175,7 @@ impl EditorState {
         ui.add_space(6.0);
         ScrollArea::vertical()
             .id_salt("editor_nodes_list_compact")
-            .max_height(190.0)
+            .max_height(180.0)
             .show(ui, |ui| {
                 self.render_node_items(ui, story);
             });
@@ -157,7 +183,7 @@ impl EditorState {
 
     fn show_node_toolbar(&mut self, ui: &mut Ui, story: &mut StoryProject) {
         ui.horizontal_wrapped(|ui| {
-            if theme::pill_button(ui, "+ Блок", CAT_EVENT, 38.0).clicked() {
+            if theme::pill_button(ui, Some(IconKind::Plus), "Блок", CAT_EVENT, 36.0).clicked() {
                 let next_num = story.nodes.len() + 1;
                 let mut new_id = format!("custom_{next_num}");
                 while story.find_node(&new_id).is_some() {
@@ -198,7 +224,7 @@ impl EditorState {
                 self.status_msg = Some("Добавлен новый блок-сцена".into());
             }
 
-            if theme::pill_button(ui, "Копия", CAT_SPRITE, 38.0).clicked() {
+            if theme::pill_button(ui, Some(IconKind::Copy), "Копия", CAT_SPRITE, 36.0).clicked() {
                 let mut cloned = story.nodes[self.selected_idx].clone();
                 cloned.id = format!("{}_copy", cloned.id);
                 while story.find_node(&cloned.id).is_some() {
@@ -210,21 +236,37 @@ impl EditorState {
                 self.status_msg = Some("Блок дублирован".into());
             }
 
-            if theme::pill_button(ui, "▲", Color32::from_rgb(71, 85, 105), 38.0).clicked()
+            if theme::pill_button(
+                ui,
+                Some(IconKind::Up),
+                "",
+                Color32::from_rgb(63, 79, 112),
+                36.0,
+            )
+            .clicked()
                 && self.selected_idx > 0
             {
                 story.nodes.swap(self.selected_idx, self.selected_idx - 1);
                 self.selected_idx -= 1;
             }
 
-            if theme::pill_button(ui, "▼", Color32::from_rgb(71, 85, 105), 38.0).clicked()
+            if theme::pill_button(
+                ui,
+                Some(IconKind::Down),
+                "",
+                Color32::from_rgb(63, 79, 112),
+                36.0,
+            )
+            .clicked()
                 && self.selected_idx + 1 < story.nodes.len()
             {
                 story.nodes.swap(self.selected_idx, self.selected_idx + 1);
                 self.selected_idx += 1;
             }
 
-            if theme::pill_button(ui, "🗑", CAT_DANGER, 38.0).clicked() && story.nodes.len() > 1 {
+            if theme::pill_button(ui, Some(IconKind::Trash), "", CAT_DANGER, 36.0).clicked()
+                && story.nodes.len() > 1
+            {
                 story.nodes.remove(self.selected_idx);
                 if self.selected_idx >= story.nodes.len() {
                     self.selected_idx = story.nodes.len() - 1;
@@ -243,14 +285,14 @@ impl EditorState {
                 node.speaker.badge_color()
             };
             let fill = if selected {
-                Color32::from_rgb(51, 65, 85)
+                Color32::from_rgb(45, 57, 82)
             } else {
                 BG_CARD
             };
 
             let resp = Frame::NONE
                 .fill(fill)
-                .stroke(Stroke::new(if selected { 2.5 } else { 1.0 }, accent))
+                .stroke(Stroke::new(if selected { 2.0 } else { 1.0 }, accent))
                 .corner_radius(CornerRadius::same(10))
                 .inner_margin(Margin::symmetric(10, 8))
                 .show(ui, |ui| {
@@ -270,7 +312,7 @@ impl EditorState {
                         );
                         if node.is_ending {
                             ui.label(
-                                RichText::new("★ ФИНАЛ")
+                                RichText::new("[ФИНАЛ]")
                                     .size(11.5)
                                     .color(Color32::from_rgb(251, 191, 36)),
                             );
@@ -293,22 +335,33 @@ impl EditorState {
         }
     }
 
-    fn show_block_stack(&mut self, ui: &mut Ui, story: &mut StoryProject, time: f64) {
+    fn show_block_stack(
+        &mut self,
+        ui: &mut Ui,
+        story: &mut StoryProject,
+        atlas: &SpriteAtlas,
+        time: f64,
+    ) {
         ScrollArea::vertical()
             .id_salt("editor_block_stack")
             .max_height(ui.available_height())
             .show(ui, |ui| {
-                self.show_block_stack_inner(ui, story, time);
+                self.show_block_stack_inner(ui, story, atlas, time);
             });
     }
 
-    fn show_block_stack_inner(&mut self, ui: &mut Ui, story: &mut StoryProject, time: f64) {
+    fn show_block_stack_inner(
+        &mut self,
+        ui: &mut Ui,
+        story: &mut StoryProject,
+        atlas: &SpriteAtlas,
+        time: f64,
+    ) {
         let all_ids: Vec<String> = story.nodes.iter().map(|n| n.id.clone()).collect();
         let node = &mut story.nodes[self.selected_idx];
 
-        // Live mini-stage preview
         let preview_w = ui.available_width().max(200.0);
-        let preview_h = (preview_w * 0.42).clamp(130.0, 210.0);
+        let preview_h = (preview_w * 0.40).clamp(130.0, 200.0);
         let (stage_rect, _) =
             ui.allocate_exact_size(Vec2::new(preview_w, preview_h), egui::Sense::hover());
         draw_stage(
@@ -317,18 +370,18 @@ impl EditorState {
             node.background,
             node.fx,
             &node.sprites,
+            atlas,
             time,
             0.0,
         );
         ui.painter().rect_stroke(
             stage_rect,
             CornerRadius::same(10),
-            Stroke::new(2.0, theme::BORDER_SUBTLE),
+            Stroke::new(1.5, theme::BORDER_SUBTLE),
             egui::StrokeKind::Inside,
         );
         ui.add_space(8.0);
 
-        // BLOCK 1: EVENT / SCENE METADATA
         theme::pocket_block_card(ui, CAT_EVENT, "Когда сцена начинается", "СОБЫТИЕ", |ui| {
             ui.horizontal(|ui| {
                 ui.label("ID узла:");
@@ -346,7 +399,7 @@ impl EditorState {
                 ui.label("Заголовок:");
                 ui.text_edit_singleline(&mut node.chapter_title);
             });
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 let mut has_enter_flag = node.set_flag_on_enter.is_some();
                 if ui.checkbox(&mut has_enter_flag, "Флаг при входе").changed() {
                     node.set_flag_on_enter = if has_enter_flag {
@@ -364,7 +417,6 @@ impl EditorState {
 
         ui.add_space(8.0);
 
-        // BLOCK 2: BACKGROUND & WEATHER FX
         theme::pocket_block_card(ui, CAT_LOOK, "Задать фон и эффект", "ВНЕШНИЙ ВИД", |ui| {
             ui.label(RichText::new("Фон сцены:").strong());
             ui.horizontal_wrapped(|ui| {
@@ -375,7 +427,7 @@ impl EditorState {
                     } else {
                         Color32::from_rgb(51, 65, 85)
                     };
-                    if theme::pill_button(ui, bg.label(), fill, 34.0).clicked() {
+                    if theme::pill_button(ui, None, bg.label(), fill, 32.0).clicked() {
                         node.background = bg;
                     }
                 }
@@ -390,7 +442,7 @@ impl EditorState {
                     } else {
                         Color32::from_rgb(51, 65, 85)
                     };
-                    if theme::pill_button(ui, fx.label(), fill, 34.0).clicked() {
+                    if theme::pill_button(ui, None, fx.label(), fill, 32.0).clicked() {
                         node.fx = fx;
                     }
                 }
@@ -399,7 +451,6 @@ impl EditorState {
 
         ui.add_space(8.0);
 
-        // BLOCK 3: SPRITES ON STAGE
         theme::pocket_block_card(ui, CAT_SPRITE, "Показать персонажей", "СПРАЙТЫ", |ui| {
             let mut remove_sprite: Option<usize> = None;
             for (i, sp) in node.sprites.iter_mut().enumerate() {
@@ -431,7 +482,9 @@ impl EditorState {
                                     }
                                 });
                             ui.checkbox(&mut sp.highlighted, "Активен");
-                            if theme::pill_button(ui, "✕", CAT_DANGER, 30.0).clicked() {
+                            if theme::pill_button(ui, Some(IconKind::Trash), "", CAT_DANGER, 30.0)
+                                .clicked()
+                            {
                                 remove_sprite = Some(i);
                             }
                         });
@@ -442,8 +495,14 @@ impl EditorState {
                 node.sprites.remove(i);
             }
             if node.sprites.len() < 3
-                && theme::pill_button(ui, "+ Добавить персонажа на сцену", CAT_SPRITE, 36.0)
-                    .clicked()
+                && theme::pill_button(
+                    ui,
+                    Some(IconKind::Plus),
+                    "Добавить персонажа",
+                    CAT_SPRITE,
+                    34.0,
+                )
+                .clicked()
             {
                 let slot = match node.sprites.len() {
                     0 => SpriteSlot::Center,
@@ -461,7 +520,6 @@ impl EditorState {
 
         ui.add_space(8.0);
 
-        // BLOCK 4: DIALOGUE
         theme::pocket_block_card(ui, CAT_DIALOG, "Сказать реплику", "ДИАЛОГ", |ui| {
             ui.horizontal(|ui| {
                 ui.label("Говорит:");
@@ -483,7 +541,6 @@ impl EditorState {
 
         ui.add_space(8.0);
 
-        // BLOCK 5: BRANCHING & NEXT NODE
         theme::pocket_block_card(ui, CAT_CONTROL, "Ветвление и переход", "УПРАВЛЕНИЕ", |ui| {
             let mut remove_choice: Option<usize> = None;
             for (ci, ch) in node.choices.iter_mut().enumerate() {
@@ -502,7 +559,7 @@ impl EditorState {
                             ui.text_edit_singleline(&mut ch.target_node);
                             if !all_ids.contains(&ch.target_node) {
                                 ui.label(
-                                    RichText::new("⚠ ID не найден")
+                                    RichText::new("[!] ID не найден")
                                         .color(Color32::from_rgb(252, 165, 165)),
                                 );
                             }
@@ -513,7 +570,15 @@ impl EditorState {
                                         ui.selectable_value(&mut ch.accent, a, a.label());
                                     }
                                 });
-                            if theme::pill_button(ui, "Удалить", CAT_DANGER, 30.0).clicked() {
+                            if theme::pill_button(
+                                ui,
+                                Some(IconKind::Trash),
+                                "Удалить",
+                                CAT_DANGER,
+                                30.0,
+                            )
+                            .clicked()
+                            {
                                 remove_choice = Some(ci);
                             }
                         });
@@ -533,7 +598,15 @@ impl EditorState {
                 node.choices.remove(ci);
             }
 
-            if theme::pill_button(ui, "+ Добавить вариант выбора", CAT_CONTROL, 36.0).clicked() {
+            if theme::pill_button(
+                ui,
+                Some(IconKind::Plus),
+                "Добавить вариант выбора",
+                CAT_CONTROL,
+                34.0,
+            )
+            .clicked()
+            {
                 let fallback_target = all_ids
                     .get(self.selected_idx + 1)
                     .cloned()
@@ -563,7 +636,8 @@ impl EditorState {
                         && !all_ids.contains(next_id)
                     {
                         ui.label(
-                            RichText::new("⚠ ID не найден").color(Color32::from_rgb(252, 165, 165)),
+                            RichText::new("[!] ID не найден")
+                                .color(Color32::from_rgb(252, 165, 165)),
                         );
                     }
                 });

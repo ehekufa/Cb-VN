@@ -12,10 +12,11 @@ use crate::model::{
 };
 use crate::render::{draw_character, draw_stage};
 use crate::save::{MAX_MANUAL_SLOTS, SaveManager, SaveSlotData, format_timestamp_short};
+use crate::sprites::SpriteAtlas;
 use crate::story_cb4::build_cb4_story;
 use crate::theme::{
     self, BG_CARD, BG_DEEP, BG_SURFACE, BORDER_SUBTLE, CAT_CONTROL, CAT_DANGER, CAT_DIALOG,
-    CAT_EVENT, CAT_LOOK, CAT_SPRITE, TEXT_MUTED, TEXT_PRIMARY,
+    CAT_EVENT, CAT_LOOK, CAT_SPRITE, IconKind, TEXT_MUTED, TEXT_PRIMARY,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,17 +33,16 @@ enum Screen {
 
 pub struct Cb4VnApp {
     story: StoryProject,
+    atlas: SpriteAtlas,
     save_mgr: SaveManager,
     screen: Screen,
     return_screen: Screen,
 
-    // Active playthrough state
     current_node_id: String,
     flags: Vec<String>,
     visited_nodes: Vec<String>,
     backlog: Vec<BacklogEntry>,
 
-    // Typewriter & auto-advance
     typed_chars: f32,
     typewriter_cps: f32,
     auto_mode: bool,
@@ -50,12 +50,10 @@ pub struct Cb4VnApp {
     auto_delay_secs: f32,
     ui_scale: f32,
 
-    // Codex & Editor state
     codex_char: CharacterId,
     codex_form: CharacterForm,
     editor: EditorState,
 
-    // Toast feedback
     toast: Option<(String, f32)>,
     last_time: f64,
 }
@@ -63,6 +61,7 @@ pub struct Cb4VnApp {
 impl Cb4VnApp {
     pub fn new(cc: &eframe::CreationContext<'_>, save_dir: PathBuf) -> Self {
         theme::apply_android_pocket_theme(&cc.egui_ctx);
+        let atlas = SpriteAtlas::load(&cc.egui_ctx);
 
         let save_mgr = SaveManager::new(save_dir);
         let story = match save_mgr.load_custom_story() {
@@ -73,6 +72,7 @@ impl Cb4VnApp {
 
         let mut app = Self {
             story,
+            atlas,
             save_mgr,
             screen: Screen::MainMenu,
             return_screen: Screen::MainMenu,
@@ -248,7 +248,6 @@ impl eframe::App for Cb4VnApp {
             self.toast = None;
         }
 
-        // Update typewriter & auto-advance while playing
         if self.screen == Screen::Playing
             && let Some(node) = self.current_node().cloned()
         {
@@ -263,19 +262,24 @@ impl eframe::App for Cb4VnApp {
             }
         }
 
-        // Request smooth animation frames for stage particles, sprites, and typewriter
         ctx.request_repaint();
 
-        // Android status bar safe-area padding
         #[cfg(target_os = "android")]
         egui::Panel::top("android_status_bar_space")
             .frame(Frame::NONE.fill(BG_DEEP))
             .show(ui, |ui| {
-                ui.set_height(30.0);
+                ui.set_height(26.0);
+            });
+
+        #[cfg(target_os = "android")]
+        egui::Panel::bottom("android_gesture_bar_space")
+            .frame(Frame::NONE.fill(BG_DEEP))
+            .show(ui, |ui| {
+                ui.set_height(10.0);
             });
 
         egui::CentralPanel::default()
-            .frame(Frame::NONE.fill(BG_DEEP).inner_margin(Margin::same(8)))
+            .frame(Frame::NONE.fill(BG_DEEP).inner_margin(Margin::symmetric(12, 6)))
             .show(ui, |ui| {
                 match self.screen {
                     Screen::MainMenu => self.ui_main_menu(ui, time),
@@ -289,19 +293,18 @@ impl eframe::App for Cb4VnApp {
                 }
             });
 
-        // Floating Toast banner
         if let Some((msg, _)) = &self.toast {
             egui::Area::new(egui::Id::NULL.with("cb4_toast_area"))
-                .anchor(Align2::CENTER_TOP, Vec2::new(0.0, 46.0))
+                .anchor(Align2::CENTER_TOP, Vec2::new(0.0, 40.0))
                 .interactable(false)
                 .show(&ctx, |ui| {
                     Frame::NONE
-                        .fill(Color32::from_rgba_unmultiplied(15, 23, 42, 240))
-                        .stroke(Stroke::new(2.0, CAT_CONTROL))
-                        .corner_radius(CornerRadius::same(12))
-                        .inner_margin(Margin::symmetric(16, 10))
+                        .fill(Color32::from_rgba_unmultiplied(15, 23, 42, 242))
+                        .stroke(Stroke::new(1.5, CAT_CONTROL))
+                        .corner_radius(CornerRadius::same(10))
+                        .inner_margin(Margin::symmetric(16, 8))
                         .show(ui, |ui| {
-                            ui.label(RichText::new(msg).size(15.0).strong().color(Color32::WHITE));
+                            ui.label(RichText::new(msg).size(14.5).strong().color(Color32::WHITE));
                         });
                 });
         }
@@ -309,190 +312,247 @@ impl eframe::App for Cb4VnApp {
 }
 
 impl Cb4VnApp {
-    fn ui_main_menu(&mut self, ui: &mut Ui, time: f64) {
+    fn draw_cover_card(&self, ui: &mut Ui, w: f32, h: f32, time: f64) {
+        let (banner_rect, _) = ui.allocate_exact_size(Vec2::new(w, h), Sense::hover());
+        let hero_sprites = vec![
+            SpritePlacement {
+                character: CharacterId::BuK,
+                slot: SpriteSlot::Left,
+                form: CharacterForm::Normal,
+                highlighted: false,
+            },
+            SpritePlacement {
+                character: CharacterId::Azum,
+                slot: SpriteSlot::Center,
+                form: CharacterForm::Magic,
+                highlighted: true,
+            },
+            SpritePlacement {
+                character: CharacterId::Astra,
+                slot: SpriteSlot::Right,
+                form: CharacterForm::Normal,
+                highlighted: false,
+            },
+        ];
+        draw_stage(
+            ui.painter(),
+            banner_rect,
+            BackgroundId::CubeCityDay,
+            WeatherFx::BattleSparks,
+            &hero_sprites,
+            &self.atlas,
+            time,
+            0.0,
+        );
+        ui.painter().rect_stroke(
+            banner_rect,
+            CornerRadius::same(14),
+            Stroke::new(1.5, BORDER_SUBTLE),
+            egui::StrokeKind::Inside,
+        );
+
+        let title_pill = Rect::from_center_size(
+            Pos2::new(banner_rect.center().x, banner_rect.min.y + 26.0),
+            Vec2::new((w - 24.0).min(360.0), 34.0),
+        );
+        ui.painter().rect(
+            title_pill,
+            CornerRadius::same(9),
+            Color32::from_rgba_unmultiplied(13, 18, 30, 225),
+            Stroke::new(1.5, CAT_EVENT),
+            egui::StrokeKind::Inside,
+        );
+        ui.painter().text(
+            title_pill.center(),
+            Align2::CENTER_CENTER,
+            "CUBIC BATTLE 4 · ВИЗУАЛЬНАЯ НОВЕЛЛА",
+            FontId::proportional(14.5),
+            Color32::WHITE,
+        );
+
+        let foot_pill = Rect::from_center_size(
+            Pos2::new(banner_rect.center().x, banner_rect.max.y - 18.0),
+            Vec2::new((w - 24.0).min(340.0), 24.0),
+        );
+        ui.painter().rect_filled(
+            foot_pill,
+            CornerRadius::same(7),
+            Color32::from_rgba_unmultiplied(13, 18, 30, 200),
+        );
+        ui.painter().text(
+            foot_pill.center(),
+            Align2::CENTER_CENTER,
+            "Pure Rust · eframe / egui · Android Native",
+            FontId::proportional(11.5),
+            TEXT_MUTED,
+        );
+    }
+
+    fn ui_menu_buttons(&mut self, ui: &mut Ui, w: f32, compact: bool) {
         let slots = self.save_mgr.list_slots();
-        let has_autosave = slots.first().and_then(|s| s.as_ref()).is_some();
+        let autosave_title = slots
+            .first()
+            .and_then(|s| s.as_ref())
+            .map(|a| a.chapter_title.clone());
 
-        ScrollArea::vertical().show(ui, |ui| {
-            let w = ui.available_width().min(580.0);
-            ui.vertical_centered(|ui| {
-                ui.set_max_width(w);
+        let btn_h = if compact { 48.0 } else { 56.0 };
+        let small_h = if compact { 44.0 } else { 50.0 };
 
-                // Animated hero banner stage
-                let banner_h = 190.0;
-                let (banner_rect, _) =
-                    ui.allocate_exact_size(Vec2::new(w, banner_h), Sense::hover());
-                let hero_sprites = vec![
-                    SpritePlacement {
-                        character: CharacterId::BuK,
-                        slot: SpriteSlot::Left,
-                        form: CharacterForm::Normal,
-                        highlighted: false,
-                    },
-                    SpritePlacement {
-                        character: CharacterId::Azum,
-                        slot: SpriteSlot::Center,
-                        form: CharacterForm::Magic,
-                        highlighted: true,
-                    },
-                    SpritePlacement {
-                        character: CharacterId::Astra,
-                        slot: SpriteSlot::Right,
-                        form: CharacterForm::Normal,
-                        highlighted: false,
-                    },
-                ];
-                draw_stage(
-                    ui.painter(),
-                    banner_rect,
-                    BackgroundId::CubeCityDay,
-                    WeatherFx::BattleSparks,
-                    &hero_sprites,
-                    time,
-                    0.0,
-                );
-                ui.painter().rect_stroke(
-                    banner_rect,
-                    CornerRadius::same(14),
-                    Stroke::new(2.5, CAT_DIALOG),
-                    egui::StrokeKind::Inside,
-                );
+        if let Some(ch_title) = autosave_title {
+            if theme::android_button(
+                ui,
+                Some(IconKind::Play),
+                "ПРОДОЛЖИТЬ",
+                Some(&ch_title),
+                CAT_CONTROL,
+                w,
+                btn_h,
+            )
+            .clicked()
+                && let Err(e) = self.load_from_slot(0)
+            {
+                self.show_toast(e);
+            }
+            ui.add_space(4.0);
+        }
 
-                // Title badge over banner
-                let title_pill = Rect::from_center_size(
-                    Pos2::new(banner_rect.center().x, banner_rect.min.y + 30.0),
-                    Vec2::new((w - 24.0).min(380.0), 40.0),
-                );
-                ui.painter().rect(
-                    title_pill,
-                    CornerRadius::same(10),
-                    Color32::from_rgba_unmultiplied(15, 23, 42, 225),
-                    Stroke::new(2.0, CAT_EVENT),
-                    egui::StrokeKind::Inside,
-                );
-                ui.painter().text(
-                    title_pill.center(),
-                    Align2::CENTER_CENTER,
-                    "CUBIC BATTLE 4 · ВИЗУАЛЬНАЯ НОВЕЛЛА",
-                    FontId::proportional(15.5),
-                    Color32::WHITE,
-                );
+        if theme::android_button(
+            ui,
+            Some(IconKind::Star),
+            "НОВАЯ ИГРА (Главы 1-6)",
+            Some("Цивилизация кубов, война с копиями и финал"),
+            CAT_DIALOG,
+            w,
+            btn_h,
+        )
+        .clicked()
+        {
+            let start = self.story.start_node.clone();
+            self.start_new_game_at(&start);
+        }
+        ui.add_space(4.0);
 
-                ui.add_space(12.0);
+        if theme::android_button(
+            ui,
+            Some(IconKind::Book),
+            "ВЫБОР ГЛАВЫ",
+            Some("Перейти сразу к любой из 6 глав"),
+            CAT_SPRITE,
+            w,
+            small_h,
+        )
+        .clicked()
+        {
+            self.return_screen = Screen::MainMenu;
+            self.screen = Screen::Chapters;
+        }
+        ui.add_space(4.0);
 
-                if has_autosave {
-                    if let Some(Some(auto)) = slots.first()
-                        && theme::android_button(
-                            ui,
-                            "▶ ПРОДОЛЖИТЬ",
-                            Some(&auto.chapter_title),
-                            CAT_CONTROL,
-                            w,
-                            64.0,
-                        )
-                        .clicked()
-                        && let Err(e) = self.load_from_slot(0)
-                    {
-                        self.show_toast(e);
-                    }
-                    ui.add_space(6.0);
-                }
+        if theme::android_button(
+            ui,
+            Some(IconKind::Load),
+            "ЗАГРУЗИТЬ (.cb4bin)",
+            Some("Слоты бинарных сохранений"),
+            Color32::from_rgb(51, 65, 85),
+            w,
+            small_h,
+        )
+        .clicked()
+        {
+            self.return_screen = Screen::MainMenu;
+            self.screen = Screen::SaveLoad { saving: false };
+        }
+        ui.add_space(4.0);
 
-                if theme::android_button(
-                    ui,
-                    "★ НОВАЯ ИГРА (Главы 1–6)",
-                    Some("Цивилизация кубов · Злые копии · Финал"),
-                    CAT_DIALOG,
-                    w,
-                    64.0,
-                )
-                .clicked()
-                {
-                    let start = self.story.start_node.clone();
-                    self.start_new_game_at(&start);
-                }
+        if theme::android_button(
+            ui,
+            Some(IconKind::Blocks),
+            "РЕДАКТОР СЦЕН (Pocket Code)",
+            Some("Блоки сцен, спрайты и тест ветвлений"),
+            CAT_EVENT,
+            w,
+            btn_h,
+        )
+        .clicked()
+        {
+            self.return_screen = Screen::MainMenu;
+            self.screen = Screen::Editor;
+        }
+        ui.add_space(4.0);
 
-                ui.add_space(6.0);
-
-                if theme::android_button(
-                    ui,
-                    "📖 ВЫБОР ГЛАВЫ",
-                    Some("Перейти к любой из 6 глав сюжета"),
-                    CAT_SPRITE,
-                    w,
-                    58.0,
-                )
-                .clicked()
-                {
-                    self.return_screen = Screen::MainMenu;
-                    self.screen = Screen::Chapters;
-                }
-
-                ui.add_space(6.0);
-
-                if theme::android_button(
-                    ui,
-                    "💾 ЗАГРУЗИТЬ (Бинарные слоты .cb4bin)",
-                    Some("Быстрые и ручные бинарные сохранения"),
-                    Color32::from_rgb(51, 65, 85),
-                    w,
-                    58.0,
-                )
-                .clicked()
-                {
-                    self.return_screen = Screen::MainMenu;
-                    self.screen = Screen::SaveLoad { saving: false };
-                }
-
-                ui.add_space(6.0);
-
-                if theme::android_button(
-                    ui,
-                    "🧩 РЕДАКТОР СЦЕН (Блоки Pocket Code)",
-                    Some("Создавайте и тестируйте ветки и спрайты"),
-                    CAT_EVENT,
-                    w,
-                    60.0,
-                )
-                .clicked()
-                {
-                    self.return_screen = Screen::MainMenu;
-                    self.screen = Screen::Editor;
-                }
-
-                ui.add_space(6.0);
-
-                let half_w = (w - 10.0) * 0.5;
-                ui.horizontal(|ui| {
-                    if theme::android_button(ui, "🐱 ПЕРСОНАЖИ", None, CAT_LOOK, half_w, 52.0)
-                        .clicked()
-                    {
-                        self.return_screen = Screen::MainMenu;
-                        self.screen = Screen::Codex;
-                    }
-                    if theme::android_button(
-                        ui,
-                        "⚙ НАСТРОЙКИ",
-                        None,
-                        Color32::from_rgb(71, 85, 105),
-                        half_w,
-                        52.0,
-                    )
-                    .clicked()
-                    {
-                        self.return_screen = Screen::MainMenu;
-                        self.screen = Screen::Settings;
-                    }
-                });
-
-                ui.add_space(10.0);
-                ui.label(
-                    RichText::new("Pure Rust · eframe/egui · Без Java / VM / GC")
-                        .size(12.0)
-                        .color(TEXT_MUTED),
-                );
-            });
+        let half_w = (w - 8.0) * 0.5;
+        ui.horizontal(|ui| {
+            if theme::android_button(
+                ui,
+                Some(IconKind::Users),
+                "ПЕРСОНАЖИ",
+                None,
+                CAT_LOOK,
+                half_w,
+                44.0,
+            )
+            .clicked()
+            {
+                self.return_screen = Screen::MainMenu;
+                self.screen = Screen::Codex;
+            }
+            if theme::android_button(
+                ui,
+                Some(IconKind::Settings),
+                "НАСТРОЙКИ",
+                None,
+                Color32::from_rgb(63, 79, 112),
+                half_w,
+                44.0,
+            )
+            .clicked()
+            {
+                self.return_screen = Screen::MainMenu;
+                self.screen = Screen::Settings;
+            }
         });
+    }
+
+    fn ui_main_menu(&mut self, ui: &mut Ui, time: f64) {
+        let avail = ui.available_size();
+        let is_landscape = avail.x > avail.y * 1.15 && avail.x >= 620.0;
+
+        if is_landscape {
+            let max_total_w = avail.x.min(1040.0);
+            let left_w = (max_total_w * 0.44).floor();
+            let right_w = (max_total_w - left_w - 16.0).floor();
+            let card_h = (avail.y - 12.0).clamp(220.0, 380.0);
+
+            ui.vertical_centered(|ui| {
+                ui.allocate_ui(Vec2::new(max_total_w, avail.y), |ui| {
+                    ui.horizontal_top(|ui| {
+                        ui.vertical(|ui| {
+                            ui.set_width(left_w);
+                            self.draw_cover_card(ui, left_w, card_h, time);
+                        });
+                        ui.add_space(16.0);
+                        ScrollArea::vertical()
+                            .id_salt("menu_right_scroll")
+                            .max_height(avail.y)
+                            .show(ui, |ui| {
+                                ui.set_width(right_w);
+                                let compact = avail.y < 410.0;
+                                self.ui_menu_buttons(ui, right_w, compact);
+                            });
+                    });
+                });
+            });
+        } else {
+            ScrollArea::vertical().show(ui, |ui| {
+                let w = ui.available_width().min(540.0);
+                ui.vertical_centered(|ui| {
+                    ui.set_max_width(w);
+                    self.draw_cover_card(ui, w, 195.0, time);
+                    ui.add_space(10.0);
+                    self.ui_menu_buttons(ui, w, false);
+                });
+            });
+        }
     }
 
     fn ui_playing(&mut self, ui: &mut Ui, time: f64) {
@@ -501,29 +561,46 @@ impl Cb4VnApp {
             return;
         };
 
-        // Top Android-style Action Bar
+        // Full-width compact Android Top Bar
         Frame::NONE
             .fill(BG_SURFACE)
-            .corner_radius(CornerRadius::same(12))
-            .stroke(Stroke::new(1.5, BORDER_SUBTLE))
-            .inner_margin(Margin::symmetric(8, 6))
+            .corner_radius(CornerRadius::same(10))
+            .stroke(Stroke::new(1.0, BORDER_SUBTLE))
+            .inner_margin(Margin::symmetric(10, 6))
             .show(ui, |ui| {
+                ui.set_width(ui.available_width());
                 ui.horizontal_wrapped(|ui| {
-                    if theme::pill_button(ui, "☰ Меню", Color32::from_rgb(71, 85, 105), 36.0)
-                        .clicked()
+                    if theme::pill_button(
+                        ui,
+                        Some(IconKind::Menu),
+                        "Меню",
+                        Color32::from_rgb(63, 79, 112),
+                        34.0,
+                    )
+                    .clicked()
                     {
                         self.screen = Screen::MainMenu;
                     }
-                    if theme::pill_button(ui, "💾 Сохр.", CAT_DIALOG, 36.0).clicked() {
+                    if theme::pill_button(ui, Some(IconKind::Save), "Сохр.", CAT_DIALOG, 34.0)
+                        .clicked()
+                    {
                         self.return_screen = Screen::Playing;
                         self.screen = Screen::SaveLoad { saving: true };
                     }
-                    if theme::pill_button(ui, "📂 Загр.", CAT_SPRITE, 36.0).clicked() {
+                    if theme::pill_button(ui, Some(IconKind::Load), "Загр.", CAT_SPRITE, 34.0)
+                        .clicked()
+                    {
                         self.return_screen = Screen::Playing;
                         self.screen = Screen::SaveLoad { saving: false };
                     }
-                    if theme::pill_button(ui, "📜 Лог", Color32::from_rgb(51, 65, 85), 36.0)
-                        .clicked()
+                    if theme::pill_button(
+                        ui,
+                        Some(IconKind::History),
+                        "Лог",
+                        Color32::from_rgb(51, 65, 85),
+                        34.0,
+                    )
+                    .clicked()
                     {
                         self.return_screen = Screen::Playing;
                         self.screen = Screen::Backlog;
@@ -535,49 +612,46 @@ impl Cb4VnApp {
                     };
                     if theme::pill_button(
                         ui,
-                        if self.auto_mode { "▶ Авто: ВКЛ" } else { "▶ Авто" },
+                        Some(IconKind::Auto),
+                        if self.auto_mode { "Авто: ВКЛ" } else { "Авто" },
                         auto_col,
-                        36.0,
+                        34.0,
                     )
                     .clicked()
                     {
                         self.auto_mode = !self.auto_mode;
                         self.auto_wait_elapsed = 0.0;
                     }
-                    if theme::pill_button(ui, "🧩 Блоки", CAT_EVENT, 36.0).clicked() {
+                    if theme::pill_button(ui, Some(IconKind::Blocks), "Блоки", CAT_EVENT, 34.0)
+                        .clicked()
+                    {
                         if let Some(idx) = self.story.find_node_index(&node.id) {
                             self.editor.selected_idx = idx;
                         }
                         self.return_screen = Screen::Playing;
                         self.screen = Screen::Editor;
                     }
-                });
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
+
+                    ui.add_space(6.0);
                     ui.label(
-                        RichText::new(&node.chapter_title)
-                            .size(13.5)
-                            .strong()
-                            .color(node.background.accent_color()),
-                    );
-                    ui.label(
-                        RichText::new(format!("· {}", node.background.label()))
-                            .size(12.5)
-                            .color(TEXT_MUTED),
+                        RichText::new(format!(
+                            "{}  ·  {}",
+                            node.chapter_title,
+                            node.background.label()
+                        ))
+                        .size(13.0)
+                        .strong()
+                        .color(node.background.accent_color()),
                     );
                 });
             });
 
         ui.add_space(6.0);
 
-        // Compute responsive split between Stage and Dialogue/Choices
         let total_avail_h = ui.available_height();
-        let choice_area_reserve = if !node.choices.is_empty() {
-            (node.choices.len() as f32 * 56.0) + 170.0
-        } else {
-            195.0
-        };
-        let stage_h = (total_avail_h - choice_area_reserve).clamp(150.0, 420.0);
+        let has_choices = !node.choices.is_empty();
+        let dialogue_reserve = if has_choices { 185.0 } else { 130.0 };
+        let stage_h = (total_avail_h - dialogue_reserve).clamp(130.0, 440.0);
         let stage_w = ui.available_width();
 
         let (stage_rect, stage_resp) =
@@ -597,13 +671,14 @@ impl Cb4VnApp {
             node.background,
             node.fx,
             &node.sprites,
+            &self.atlas,
             time,
             talk_bounce,
         );
         ui.painter().rect_stroke(
             stage_rect,
-            CornerRadius::same(14),
-            Stroke::new(2.0, BORDER_SUBTLE),
+            CornerRadius::same(12),
+            Stroke::new(1.5, BORDER_SUBTLE),
             egui::StrokeKind::Inside,
         );
 
@@ -613,7 +688,6 @@ impl Cb4VnApp {
 
         ui.add_space(6.0);
 
-        // Pocket Code style Dialogue Card
         let visible_char_count = self.typed_chars.floor() as usize;
         let visible_text: String = node.text.chars().take(visible_char_count).collect();
         let speaker_col = node.speaker.badge_color();
@@ -622,22 +696,22 @@ impl Cb4VnApp {
             .id_salt("playing_bottom_scroll")
             .show(ui, |ui| {
                 let dlg_resp = Frame::NONE
-                    .fill(Color32::from_rgba_unmultiplied(24, 33, 52, 248))
-                    .stroke(Stroke::new(2.5, speaker_col))
-                    .corner_radius(CornerRadius::same(14))
-                    .inner_margin(Margin::same(12))
+                    .fill(Color32::from_rgba_unmultiplied(20, 28, 44, 248))
+                    .stroke(Stroke::new(1.8, speaker_col))
+                    .corner_radius(CornerRadius::same(12))
+                    .inner_margin(Margin::symmetric(14, 10))
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
 
-                        ui.horizontal_wrapped(|ui| {
+                        ui.horizontal(|ui| {
                             Frame::NONE
                                 .fill(speaker_col)
-                                .corner_radius(CornerRadius::same(8))
+                                .corner_radius(CornerRadius::same(7))
                                 .inner_margin(Margin::symmetric(10, 4))
                                 .show(ui, |ui| {
                                     ui.label(
                                         RichText::new(node.speaker.display_name())
-                                            .size(15.0)
+                                            .size(14.5)
                                             .strong()
                                             .color(Color32::WHITE),
                                     );
@@ -649,40 +723,59 @@ impl Cb4VnApp {
                             );
                         });
 
-                        ui.add_space(8.0);
-                        ui.label(
-                            RichText::new(&visible_text)
-                                .size(17.5)
-                                .color(TEXT_PRIMARY),
-                        );
+                        ui.add_space(6.0);
 
-                        ui.add_space(8.0);
-                        ui.horizontal(|ui| {
-                            if is_typing {
+                        let row_w = ui.available_width();
+                        let show_inline_next = node.choices.is_empty();
+                        let btn_w = if show_inline_next { 132.0 } else { 0.0 };
+                        let text_w = (row_w - btn_w - 12.0).max(160.0);
+
+                        ui.horizontal_top(|ui| {
+                            ui.vertical(|ui| {
+                                ui.set_width(text_w);
                                 ui.label(
-                                    RichText::new("Нажмите на окно, чтобы допечатать...")
-                                        .size(12.0)
-                                        .color(TEXT_MUTED),
+                                    RichText::new(&visible_text)
+                                        .size(16.5)
+                                        .color(TEXT_PRIMARY),
                                 );
-                            } else if node.is_ending {
-                                ui.label(
-                                    RichText::new("★ Конец истории Cubic Battle 4 ★")
-                                        .size(13.5)
-                                        .strong()
-                                        .color(Color32::from_rgb(251, 191, 36)),
-                                );
-                            } else if node.choices.is_empty() {
-                                ui.label(
-                                    RichText::new("Нажмите далее ▶")
-                                        .size(12.5)
-                                        .color(Color32::from_rgb(147, 197, 253)),
-                                );
-                            } else {
-                                ui.label(
-                                    RichText::new("Выберите действие ниже:")
-                                        .size(12.5)
-                                        .color(Color32::from_rgb(134, 239, 172)),
-                                );
+                            });
+                            if show_inline_next {
+                                ui.add_space(8.0);
+                                if is_typing {
+                                    if theme::pill_button(
+                                        ui,
+                                        Some(IconKind::Next),
+                                        "Пропуск",
+                                        Color32::from_rgb(63, 79, 112),
+                                        44.0,
+                                    )
+                                    .clicked()
+                                    {
+                                        self.typed_chars = total_chars;
+                                    }
+                                } else if node.is_ending {
+                                    if theme::pill_button(
+                                        ui,
+                                        Some(IconKind::Menu),
+                                        "В меню",
+                                        CAT_CONTROL,
+                                        44.0,
+                                    )
+                                    .clicked()
+                                    {
+                                        self.screen = Screen::MainMenu;
+                                    }
+                                } else if theme::pill_button(
+                                    ui,
+                                    Some(IconKind::Next),
+                                    "Далее",
+                                    CAT_DIALOG,
+                                    44.0,
+                                )
+                                .clicked()
+                                {
+                                    self.advance_or_complete_typing();
+                                }
                             }
                         });
                     })
@@ -697,57 +790,56 @@ impl Cb4VnApp {
                     }
                 }
 
-                ui.add_space(8.0);
-
-                // Branching choices or Next / Restart buttons
                 if !is_typing && !node.choices.is_empty() {
+                    ui.add_space(6.0);
                     let avail_w = ui.available_width();
-                    for ch in &node.choices {
-                        let unlocked = ch
-                            .required_flag
-                            .as_ref()
-                            .map(|f| self.flags.contains(f))
-                            .unwrap_or(true);
-                        if !unlocked {
-                            continue;
-                        }
-                        if theme::android_button(
-                            ui,
-                            &ch.label,
-                            None,
-                            ch.accent.color(),
-                            avail_w,
-                            52.0,
-                        )
-                        .clicked()
-                        {
-                            self.pick_choice(&ch.target_node, &ch.set_flag);
-                        }
-                        ui.add_space(4.0);
-                    }
-                } else if node.is_ending && !is_typing {
-                    let avail_w = ui.available_width();
-                    if theme::android_button(
-                        ui,
-                        "↺ В ГЛАВНОЕ МЕНЮ",
-                        Some("Можно перепройти любую главу или открыть редактор"),
-                        CAT_CONTROL,
-                        avail_w,
-                        56.0,
-                    )
-                    .clicked()
-                    {
-                        self.screen = Screen::MainMenu;
-                    }
-                } else if node.choices.is_empty() {
-                    let avail_w = ui.available_width();
-                    let label = if is_typing {
-                        "⏩ ПОКАЗАТЬ ТЕКСТ"
+                    let unlocked_choices: Vec<_> = node
+                        .choices
+                        .iter()
+                        .filter(|ch| {
+                            ch.required_flag
+                                .as_ref()
+                                .map(|f| self.flags.contains(f))
+                                .unwrap_or(true)
+                        })
+                        .collect();
+
+                    if avail_w > 640.0 && unlocked_choices.len() == 2 {
+                        let col_w = (avail_w - 8.0) * 0.5;
+                        ui.horizontal(|ui| {
+                            for ch in unlocked_choices {
+                                if theme::android_button(
+                                    ui,
+                                    Some(IconKind::Play),
+                                    &ch.label,
+                                    None,
+                                    ch.accent.color(),
+                                    col_w,
+                                    48.0,
+                                )
+                                .clicked()
+                                {
+                                    self.pick_choice(&ch.target_node, &ch.set_flag);
+                                }
+                            }
+                        });
                     } else {
-                        "ДАЛЕЕ ▶"
-                    };
-                    if theme::android_button(ui, label, None, CAT_DIALOG, avail_w, 48.0).clicked() {
-                        self.advance_or_complete_typing();
+                        for ch in unlocked_choices {
+                            if theme::android_button(
+                                ui,
+                                Some(IconKind::Play),
+                                &ch.label,
+                                None,
+                                ch.accent.color(),
+                                avail_w,
+                                48.0,
+                            )
+                            .clicked()
+                            {
+                                self.pick_choice(&ch.target_node, &ch.set_flag);
+                            }
+                            ui.add_space(4.0);
+                        }
                     }
                 }
             });
@@ -758,30 +850,51 @@ impl Cb4VnApp {
         ui.add_space(8.0);
 
         let chapters = self.story.chapter_starts();
+        let avail_w = ui.available_width();
+        let is_wide = avail_w >= 680.0;
+
         ScrollArea::vertical().show(ui, |ui| {
-            let w = ui.available_width();
-            for (ch_num, ch_title, start_id) in chapters {
-                let color = match ch_num {
-                    1 => CAT_DIALOG,
-                    2 => CAT_SPRITE,
-                    3 => CAT_LOOK,
-                    4 => CAT_DANGER,
-                    5 => CAT_CONTROL,
-                    _ => CAT_EVENT,
-                };
-                if theme::android_button(
-                    ui,
-                    &ch_title,
-                    Some(&format!("Начать с узла: {start_id}")),
-                    color,
-                    w,
-                    60.0,
-                )
-                .clicked()
-                {
-                    self.start_new_game_at(&start_id);
+            if is_wide {
+                let col_w = (avail_w - 10.0) * 0.5;
+                for pair in chapters.chunks(2) {
+                    ui.horizontal(|ui| {
+                        for (ch_num, ch_title, start_id) in pair {
+                            let color = chapter_color(*ch_num);
+                            if theme::android_button(
+                                ui,
+                                Some(IconKind::Book),
+                                ch_title,
+                                Some(&format!("Сцена: {start_id}")),
+                                color,
+                                col_w,
+                                56.0,
+                            )
+                            .clicked()
+                            {
+                                self.start_new_game_at(start_id);
+                            }
+                        }
+                    });
+                    ui.add_space(6.0);
                 }
-                ui.add_space(6.0);
+            } else {
+                for (ch_num, ch_title, start_id) in chapters {
+                    let color = chapter_color(ch_num);
+                    if theme::android_button(
+                        ui,
+                        Some(IconKind::Book),
+                        &ch_title,
+                        Some(&format!("Сцена: {start_id}")),
+                        color,
+                        avail_w,
+                        56.0,
+                    )
+                    .clicked()
+                    {
+                        self.start_new_game_at(&start_id);
+                    }
+                    ui.add_space(6.0);
+                }
             }
         });
     }
@@ -798,7 +911,7 @@ impl Cb4VnApp {
         let slots = self.save_mgr.list_slots();
         ScrollArea::vertical().show(ui, |ui| {
             ui.label(
-                RichText::new(format!("Папка сохранений: {}", self.save_mgr.base_dir().display()))
+                RichText::new(format!("Папка: {}", self.save_mgr.base_dir().display()))
                     .size(12.0)
                     .color(TEXT_MUTED),
             );
@@ -850,8 +963,14 @@ impl Cb4VnApp {
                         ui.add_space(6.0);
                         ui.horizontal_wrapped(|ui| {
                             if saving && !is_auto {
-                                if theme::pill_button(ui, "💾 Записать сюда", CAT_DIALOG, 38.0)
-                                    .clicked()
+                                if theme::pill_button(
+                                    ui,
+                                    Some(IconKind::Save),
+                                    "Записать сюда",
+                                    CAT_DIALOG,
+                                    36.0,
+                                )
+                                .clicked()
                                 {
                                     match self.write_slot(slot_idx) {
                                         Ok(bytes) => {
@@ -864,15 +983,29 @@ impl Cb4VnApp {
                                 }
                             }
                             if info.is_some() {
-                                if theme::pill_button(ui, "▶ Загрузить", CAT_CONTROL, 38.0)
-                                    .clicked()
+                                if theme::pill_button(
+                                    ui,
+                                    Some(IconKind::Play),
+                                    "Загрузить",
+                                    CAT_CONTROL,
+                                    36.0,
+                                )
+                                .clicked()
                                 {
                                     match self.load_from_slot(slot_idx) {
                                         Ok(()) => self.show_toast("Сохранение загружено!"),
                                         Err(e) => self.show_toast(e),
                                     }
                                 }
-                                if theme::pill_button(ui, "🗑 Удалить", CAT_DANGER, 38.0).clicked() {
+                                if theme::pill_button(
+                                    ui,
+                                    Some(IconKind::Trash),
+                                    "Удалить",
+                                    CAT_DANGER,
+                                    36.0,
+                                )
+                                .clicked()
+                                {
                                     if let Err(e) = self.save_mgr.delete_slot(slot_idx) {
                                         self.show_toast(e);
                                     } else {
@@ -932,7 +1065,7 @@ impl Cb4VnApp {
                     } else {
                         Color32::from_rgb(51, 65, 85)
                     };
-                    if theme::pill_button(ui, ch.display_name(), fill, 36.0).clicked() {
+                    if theme::pill_button(ui, None, ch.display_name(), fill, 34.0).clicked() {
                         self.codex_char = ch;
                     }
                 }
@@ -948,98 +1081,141 @@ impl Cb4VnApp {
                     } else {
                         Color32::from_rgb(51, 65, 85)
                     };
-                    if theme::pill_button(ui, fm.label(), fill, 34.0).clicked() {
+                    if theme::pill_button(ui, None, fm.label(), fill, 32.0).clicked() {
                         self.codex_form = fm;
                     }
                 }
             });
             ui.add_space(8.0);
 
-            let preview_w = ui.available_width().min(540.0);
-            let (rect, _) =
-                ui.allocate_exact_size(Vec2::new(preview_w, 210.0), Sense::hover());
-            let bg = match self.codex_char {
-                CharacterId::EvilCopy => BackgroundId::Battlefield,
-                CharacterId::Santa => BackgroundId::SnowStorm,
-                CharacterId::IzumDark => BackgroundId::DarkVoid,
-                _ => BackgroundId::CubeCityDay,
-            };
-            let fx = match self.codex_char {
-                CharacterId::Santa => WeatherFx::Snowfall,
-                CharacterId::IzumDark => WeatherFx::DarkGlitch,
-                _ => WeatherFx::None,
-            };
-            draw_stage(ui.painter(), rect, bg, fx, &[], time, 0.0);
-            draw_character(
-                ui.painter(),
-                Pos2::new(rect.center().x, rect.center().y + 12.0),
-                120.0,
-                self.codex_char,
-                self.codex_form,
-                true,
-                time,
-            );
-            ui.painter().rect_stroke(
-                rect,
-                CornerRadius::same(12),
-                Stroke::new(2.0, self.codex_char.badge_color()),
-                egui::StrokeKind::Inside,
-            );
+            let avail_w = ui.available_width();
+            let is_wide = avail_w >= 640.0;
 
-            ui.add_space(8.0);
-            theme::pocket_block_card(
-                ui,
-                self.codex_char.badge_color(),
-                self.codex_char.display_name(),
-                self.codex_char.role_title(),
-                |ui| {
-                    ui.label(
-                        RichText::new(self.codex_char.lore_summary())
-                            .size(15.5)
-                            .color(TEXT_PRIMARY),
+            if is_wide {
+                ui.columns(2, |cols| {
+                    let w = cols[0].available_width();
+                    let (rect, _) =
+                        cols[0].allocate_exact_size(Vec2::new(w, 200.0), Sense::hover());
+                    self.draw_codex_stage(&cols[0], rect, time);
+
+                    theme::pocket_block_card(
+                        &mut cols[1],
+                        self.codex_char.badge_color(),
+                        self.codex_char.display_name(),
+                        self.codex_char.role_title(),
+                        |ui| {
+                            ui.label(
+                                RichText::new(self.codex_char.lore_summary())
+                                    .size(15.5)
+                                    .color(TEXT_PRIMARY),
+                            );
+                        },
                     );
-                },
-            );
+                });
+            } else {
+                let (rect, _) =
+                    ui.allocate_exact_size(Vec2::new(avail_w, 195.0), Sense::hover());
+                self.draw_codex_stage(ui, rect, time);
+                ui.add_space(8.0);
+                theme::pocket_block_card(
+                    ui,
+                    self.codex_char.badge_color(),
+                    self.codex_char.display_name(),
+                    self.codex_char.role_title(),
+                    |ui| {
+                        ui.label(
+                            RichText::new(self.codex_char.lore_summary())
+                                .size(15.5)
+                                .color(TEXT_PRIMARY),
+                        );
+                    },
+                );
+            }
         });
+    }
+
+    fn draw_codex_stage(&self, ui: &Ui, rect: Rect, time: f64) {
+        let bg = match self.codex_char {
+            CharacterId::EvilCopy => BackgroundId::Battlefield,
+            CharacterId::Santa => BackgroundId::SnowStorm,
+            CharacterId::IzumDark => BackgroundId::DarkVoid,
+            _ => BackgroundId::CubeCityDay,
+        };
+        let fx = match self.codex_char {
+            CharacterId::Santa => WeatherFx::Snowfall,
+            CharacterId::IzumDark => WeatherFx::DarkGlitch,
+            _ => WeatherFx::None,
+        };
+        draw_stage(
+            ui.painter(),
+            rect,
+            bg,
+            fx,
+            &[],
+            &self.atlas,
+            time,
+            0.0,
+        );
+        draw_character(
+            ui.painter(),
+            Pos2::new(rect.center().x, rect.center().y + 10.0),
+            120.0,
+            self.codex_char,
+            self.codex_form,
+            true,
+            &self.atlas,
+            time,
+        );
+        ui.painter().rect_stroke(
+            rect,
+            CornerRadius::same(12),
+            Stroke::new(1.5, self.codex_char.badge_color()),
+            egui::StrokeKind::Inside,
+        );
     }
 
     fn ui_settings(&mut self, ui: &mut Ui) {
         self.top_back_header(ui, "Настройки движка CB4");
         ui.add_space(8.0);
 
-        theme::pocket_block_card(ui, CAT_DIALOG, "Текст и интерфейс", "НАСТРОЙКИ", |ui| {
-            ui.horizontal(|ui| {
-                ui.label("Скорость печатной машинки (симв/с):");
-                ui.add(egui::Slider::new(&mut self.typewriter_cps, 15.0..=120.0));
+        ScrollArea::vertical().show(ui, |ui| {
+            theme::pocket_block_card(ui, CAT_DIALOG, "Текст и интерфейс", "НАСТРОЙКИ", |ui| {
+                ui.horizontal(|ui| {
+                    ui.label("Скорость печатной машинки (симв/с):");
+                    ui.add(egui::Slider::new(&mut self.typewriter_cps, 15.0..=120.0));
+                });
+                ui.horizontal(|ui| {
+                    ui.label("Задержка авто-чтения (сек):");
+                    ui.add(egui::Slider::new(&mut self.auto_delay_secs, 0.8..=6.0));
+                });
+                ui.horizontal(|ui| {
+                    ui.label("Масштаб интерфейса:");
+                    ui.add(egui::Slider::new(&mut self.ui_scale, 0.8..=1.5));
+                });
             });
-            ui.horizontal(|ui| {
-                ui.label("Задержка авто-чтения (сек):");
-                ui.add(egui::Slider::new(&mut self.auto_delay_secs, 0.8..=6.0));
-            });
-            ui.horizontal(|ui| {
-                ui.label("Масштаб интерфейса:");
-                ui.add(egui::Slider::new(&mut self.ui_scale, 0.8..=1.5));
-            });
-        });
 
-        ui.add_space(8.0);
-        theme::pocket_block_card(ui, CAT_EVENT, "Сценарий и файлы", "ХРАНИЛИЩЕ", |ui| {
-            ui.label(format!("Активный сценарий: {}", self.story.title));
-            ui.label(format!("Количество сцен-блоков: {}", self.story.nodes.len()));
-            ui.label(format!(
-                "Кастомный .cb4proj на диске: {}",
-                if self.save_mgr.has_custom_story() {
-                    "Да"
-                } else {
-                    "Нет (встроенный CB4)"
-                }
-            ));
+            ui.add_space(8.0);
+            theme::pocket_block_card(ui, CAT_EVENT, "Сценарий и файлы", "ХРАНИЛИЩЕ", |ui| {
+                ui.label(format!("Активный сценарий: {}", self.story.title));
+                ui.label(format!("Количество сцен-блоков: {}", self.story.nodes.len()));
+                ui.label(format!(
+                    "Кастомный .cb4proj на диске: {}",
+                    if self.save_mgr.has_custom_story() {
+                        "Да"
+                    } else {
+                        "Нет (встроенный CB4)"
+                    }
+                ));
+            });
         });
     }
 
     fn ui_editor(&mut self, ui: &mut Ui, time: f64) {
         let has_custom = self.save_mgr.has_custom_story();
-        match self.editor.show(ui, &mut self.story, time, has_custom) {
+        match self
+            .editor
+            .show(ui, &mut self.story, &self.atlas, time, has_custom)
+        {
             EditorAction::None => {}
             EditorAction::BackToMenu => {
                 self.screen = self.return_screen;
@@ -1072,19 +1248,37 @@ impl Cb4VnApp {
     fn top_back_header(&mut self, ui: &mut Ui, title: &str) {
         Frame::NONE
             .fill(BG_SURFACE)
-            .corner_radius(CornerRadius::same(12))
-            .stroke(Stroke::new(1.5, BORDER_SUBTLE))
+            .corner_radius(CornerRadius::same(10))
+            .stroke(Stroke::new(1.0, BORDER_SUBTLE))
             .inner_margin(Margin::symmetric(10, 8))
             .show(ui, |ui| {
+                ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
-                    if theme::pill_button(ui, "◀ Назад", Color32::from_rgb(71, 85, 105), 38.0)
-                        .clicked()
+                    if theme::pill_button(
+                        ui,
+                        Some(IconKind::Back),
+                        "Назад",
+                        Color32::from_rgb(63, 79, 112),
+                        36.0,
+                    )
+                    .clicked()
                     {
                         self.screen = self.return_screen;
                     }
                     ui.add_space(8.0);
-                    ui.label(RichText::new(title).size(16.5).strong().color(TEXT_PRIMARY));
+                    ui.label(RichText::new(title).size(16.0).strong().color(TEXT_PRIMARY));
                 });
             });
+    }
+}
+
+fn chapter_color(ch: u8) -> Color32 {
+    match ch {
+        1 => CAT_DIALOG,
+        2 => CAT_SPRITE,
+        3 => CAT_LOOK,
+        4 => CAT_DANGER,
+        5 => CAT_CONTROL,
+        _ => CAT_EVENT,
     }
 }
