@@ -83,7 +83,7 @@ jobs:
         run: |
           set -o pipefail
           if ! cargo apk build --release --lib 2>&1 | tee /tmp/cargo_apk.log; then
-            ERR=$(grep -E "error" /tmp/cargo_apk.log | head -n 30 | tr '\n' ' ')
+            ERR=$(tail -n 35 /tmp/cargo_apk.log | sed -r 's/\x1B\[[0-9;]*[mK]//g' | tr '\n' ' ')
             echo "::error::cargo apk build failed: ${ERR}"
             exit 1
           fi

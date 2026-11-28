@@ -36,8 +36,10 @@ eframe = { version = "0.37.0", default-features = false, features = [
 
 [package.metadata.android]
 package = "com.cb4.vn"
-label = "Cubic Battle 4 VN"
 build_targets = ["aarch64-linux-android", "armv7-linux-androideabi"]
+
+[package.metadata.android.application]
+label = "Cubic Battle 4 VN"
 
 [package.metadata.android.sdk]
 min_sdk_version = 24
