@@ -764,7 +764,7 @@ pub fn draw_character(
         painter.image(
             tex.id(),
             sprite_rect,
-            Rect::from_min_max(Pos2::ZERO, Pos2::ONE),
+            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
             tint,
         );
     }

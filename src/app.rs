@@ -10,7 +10,7 @@ use crate::model::{
     BacklogEntry, BackgroundId, CharacterForm, CharacterId, SpritePlacement, SpriteSlot,
     StoryNode, StoryProject, WeatherFx,
 };
-use crate::render::{draw_character, draw_stage};
+use crate::render::draw_stage;
 use crate::save::{MAX_MANUAL_SLOTS, SaveManager, SaveSlotData, format_timestamp_short};
 use crate::sprites::SpriteAtlas;
 use crate::story_cb4::build_cb4_story;
@@ -710,7 +710,7 @@ impl Cb4VnApp {
                                 ui.painter().image(
                                     tex.id(),
                                     icon_r,
-                                    Rect::from_min_max(Pos2::ZERO, Pos2::ONE),
+                                    Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
                                     Color32::WHITE,
                                 );
                             }
@@ -1156,25 +1156,21 @@ impl Cb4VnApp {
             CharacterId::IzumDark => WeatherFx::DarkGlitch,
             _ => WeatherFx::None,
         };
+        let codex_sprite = [SpritePlacement {
+            character: self.codex_char,
+            slot: SpriteSlot::Center,
+            form: self.codex_form,
+            highlighted: true,
+        }];
         draw_stage(
             ui.painter(),
             rect,
             bg,
             fx,
-            &[],
+            &codex_sprite,
             &self.atlas,
             time,
             0.0,
-        );
-        draw_character(
-            ui.painter(),
-            Pos2::new(rect.center().x, rect.center().y + 10.0),
-            120.0,
-            self.codex_char,
-            self.codex_form,
-            true,
-            &self.atlas,
-            time,
         );
         ui.painter().rect_stroke(
             rect,
