@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 
 use eframe::egui::{
-    self, Align2, Color32, CornerRadius, FontId, Frame, Margin, Pos2, RichText, ScrollArea, Sense,
-    Stroke, Ui, Vec2,
+    self, Align2, Color32, CornerRadius, FontId, Frame, Margin, Pos2, Rect, RichText, ScrollArea,
+    Sense, Stroke, Ui, Vec2,
 };
 
 use crate::editor::{EditorAction, EditorState};
